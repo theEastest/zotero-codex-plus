@@ -4,3 +4,5 @@ output/
 dist/
 node_modules/
 content/*.js
+
+content/vendor/pdf-lib/

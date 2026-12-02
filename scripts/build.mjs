@@ -18,11 +18,11 @@ if (compiled.status !== 0) process.exit(compiled.status || 1);
 mkdirSync(outputDirectory, { recursive: true });
 rmSync(output, { force: true });
 
+const windows = process.platform === "win32";
 const zip = spawnSync(
-  "zip",
+  windows ? "tar.exe" : "zip",
   [
-    "-r",
-    "-X",
+    ...(windows ? ["--format", "zip", "-cf"] : ["-r", "-X"]),
     output,
     "_locales",
     "manifest.json",

@@ -717,6 +717,37 @@
     });
   }
 
+  async function readTaggedPdfRegions(pdfDocument) {
+    const regions = [];
+    for (let pageIndex = 0; pageIndex < pdfDocument.numPages; pageIndex++) {
+      let tree;
+      try {
+        const page = await pdfDocument.getPage(pageIndex + 1);
+        const proxy = page.wrappedJSObject || page;
+        const tagged = await proxy.getStructTree?.();
+        tree = tagged?.wrappedJSObject || tagged;
+      }
+      catch (_) {
+        continue;
+      }
+      if (!tree) continue;
+      const visit = (node) => {
+        if (!node || typeof node !== "object") return;
+        const role = String(node.role || "").toLowerCase();
+        const label = [node.alt, node.title].find((value) => typeof value === "string");
+        const bbox = node.bbox;
+        if ((role === "figure" || role === "table") && label &&
+            Array.isArray(bbox) && bbox.length === 4 &&
+            bbox.every(Number.isFinite) && bbox[0] < bbox[2] && bbox[1] < bbox[3]) {
+          regions.push({ role, label, pageIndex, bbox: Array.from(bbox) });
+        }
+        for (const child of node.children || []) visit(child);
+      };
+      visit(tree);
+    }
+    return regions;
+  }
+
   class SidebarView {
     constructor(manager, props) {
       this.manager = manager;
@@ -1150,6 +1181,7 @@
       const quickControls = create(doc, "div", "zcs-quick-controls");
       quickControls.append(modelTrigger, permissionsButton);
       composerFooter.append(composerTools, sendButton);
+      if (modules.ResearchPanel) composer.append(modules.ResearchPanel.mount(this));
       composer.append(commandMenu, editBanner, attachments, input, imageInput, composerFooter);
 
       const contextPopover = create(doc, "div", "zcs-popover zcs-context-popover");
@@ -2163,6 +2195,7 @@
     }
 
     beginContextTransition() {
+      this.resetParagraphGraph?.();
       this.closeImagePreview?.();
       this.hideCommandMenu?.();
       this.contextEpoch++;
@@ -2281,34 +2314,7 @@
         ?.PDFViewerApplication?.pdfDocument;
       if (!pdfDocument?.getPage) return [];
       if (this.taggedPdfIndex?.document !== pdfDocument) {
-        const promise = (async () => {
-          const regions = [];
-          for (let pageIndex = 0; pageIndex < pdfDocument.numPages; pageIndex++) {
-            let tree;
-            try {
-              const page = await pdfDocument.getPage(pageIndex + 1);
-              tree = await page.getStructTree?.();
-            }
-            catch (_) {
-              continue;
-            }
-            if (!tree) continue;
-            const visit = (node) => {
-              if (!node || typeof node !== "object") return;
-              const role = String(node.role || "").toLowerCase();
-              const label = [node.alt, node.title].find((value) => typeof value === "string");
-              const bbox = node.bbox;
-              if ((role === "figure" || role === "table") && label &&
-                  Array.isArray(bbox) && bbox.length === 4 &&
-                  bbox.every(Number.isFinite) && bbox[0] < bbox[2] && bbox[1] < bbox[3]) {
-                regions.push({ role, label, pageIndex, bbox: Array.from(bbox) });
-              }
-              for (const child of node.children || []) visit(child);
-            };
-            visit(tree);
-          }
-          return regions;
-        })();
+        const promise = readTaggedPdfRegions(pdfDocument);
         this.taggedPdfIndex = { document: pdfDocument, promise };
       }
       return this.taggedPdfIndex.promise;
@@ -3934,6 +3940,7 @@
         this.thread = thread;
         this.manager.setPreference("lastThreadId", thread.id);
         this.manager.setPaperThread(context, thread.id);
+        if (modules.ParagraphGraph) this.manager.setPreference("paragraphToolsThread.v4." + Protocol.paperContextKey(context), thread.id);
         this.threads = [
           { ...thread, label: Protocol.threadLabel(thread), timestamp: Date.now() },
           ...this.threads.filter((candidate) => candidate.id !== thread.id),
@@ -3981,6 +3988,9 @@
         let paperContext = this.context;
         if (!paperContext) paperContext = await this.refreshContext();
         if (!paperContext || !this.isCurrentContext(contextEpoch, paperContext)) return;
+        const analyzingPaper = paperContext.attachmentID && !this.editingMessage &&
+          /(?:分析|解读|导读|精读|梳理|总结).{0,8}(?:论文|文章|全文|文献)|段落(?:脉络|关系)图|(?:analy[sz]e|summari[sz]e|read through) (?:this |the )?(?:paper|article)/iu.test(text);
+        if (analyzingPaper) this.openParagraphMap?.();
         const source = capturePdfReaderSource(paperContext, this.doc);
         const currentPage = source?.currentPage || null;
         const pinnedSelections = this.draftPinnedSelections();
@@ -4071,6 +4081,7 @@
           text,
           images,
           context: additionalContext,
+          researchContext: paperContext,
           selections,
           model: this.selectedModel,
           effort: this.selectedEffort,
@@ -4480,6 +4491,7 @@
     }
 
     destroy() {
+      this.resetParagraphGraph?.();
       if (this.destroyed) return;
       this.disposeInteractiveViews();
       this.destroyed = true;
@@ -5340,6 +5352,7 @@
   }
 
   modules.Sidebar = {
+    readTaggedPdfRegions,
     SidebarManager,
     SidebarView,
     resolveItemContext,

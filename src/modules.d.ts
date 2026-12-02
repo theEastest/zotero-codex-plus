@@ -94,7 +94,17 @@ interface CodexSidebarHost {
   settings: PreferencesApi & { mount(root: Element): void };
 }
 
+interface ResearchToolContext {
+  libraryID: number;
+  itemKey: string;
+  attachmentID: number | null;
+}
+
 interface ZoteroCodexModuleRegistry {
+  ResearchTools: {
+    definitions: { name: string; type: string; inputSchema: unknown }[];
+    call(name: string, args: unknown, context?: ResearchToolContext): Promise<unknown>;
+  };
   DiagramFrame: DiagramFrameModule;
   InteractiveUI: InteractiveUIModule;
   InteractiveFrame: InteractiveFrameModule;

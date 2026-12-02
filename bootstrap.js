@@ -23,6 +23,17 @@ async function startup({ id, version, rootURI }) {
     "content/preferences.js",
     "content/vendor/katex/katex.min.js",
     "content/markdown.js",
+    "content/vendor/pdf-lib/pdf-lib.min.js",
+    "content/research/annotations.js",
+    "content/research/pdf-export.js",
+    "content/research/library.js",
+    "content/research/models.js",
+    "content/research/guide.js",
+    "content/research/paragraph-graph.js",
+    "content/research/paragraph-panel.js",
+    "content/research/tools.js",
+    "content/research/mcp.js",
+    "content/research/panel.js",
     "content/sidebar.js",
     "content/main.js",
   ]) {
@@ -31,6 +42,7 @@ async function startup({ id, version, rootURI }) {
 
   await ZoteroCodexPlugin.init({ id, version, rootURI });
   ZoteroCodexPlugin.addToAllWindows();
+  globalThis.ZoteroCodexModules.ResearchMCP.start(Zotero, version);
 }
 
 function onMainWindowLoad({ window }) {
@@ -43,6 +55,7 @@ function onMainWindowUnload({ window }) {
 
 async function shutdown() {
   try {
+    globalThis.ZoteroCodexModules?.ResearchMCP?.stop(Zotero);
     await ZoteroCodexPlugin?.shutdown();
   }
   catch (error) {

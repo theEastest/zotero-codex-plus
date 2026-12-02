@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 
 const projectRoot = resolve(import.meta.dirname, "..");
@@ -31,6 +31,10 @@ function pruneStaleOutput() {
 }
 
 pruneStaleOutput();
+const pdfLib = resolve(contentRoot, "vendor/pdf-lib");
+mkdirSync(pdfLib, { recursive: true });
+copyFileSync(resolve(projectRoot, "node_modules/pdf-lib/dist/pdf-lib.min.js"), resolve(pdfLib, "pdf-lib.min.js"));
+copyFileSync(resolve(projectRoot, "node_modules/pdf-lib/LICENSE.md"), resolve(pdfLib, "LICENSE.md"));
 
 const result = spawnSync(process.execPath, [tsc, "-p", resolve(projectRoot, "tsconfig.json")], {
   cwd: projectRoot,
