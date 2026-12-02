@@ -2434,3 +2434,8 @@ display: flex;
 .zcs-paragraph-workspace button[hidden] { display:none; }
 
 .zcs-map-window-tools { margin:auto; display:flex; gap:10px; }
+
+.zcs-card-questions { min-width:0; max-width:100%; }
+.zcs-card-questions summary, .zcs-card-questions button { white-space:normal; overflow-wrap:anywhere; text-align:start; }
+.zcs-card-questions summary { cursor:pointer; padding:5px 8px; border:1px solid var(--map-line); border-radius:6px; }
+.zcs-card-questions[open] > button { display:block; width:100%; box-sizing:border-box; margin-block:3px; }

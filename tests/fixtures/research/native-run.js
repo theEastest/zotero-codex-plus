@@ -213,6 +213,26 @@ async function runResearchFixture() {
     }
     await waitFor(() => map.querySelector(".zcs-chapter-card"), "chapter overview");
     if (map.querySelector(".zcs-paragraph-title")) throw Error("Chapter overview initially mixed in paragraph nodes");
+    const externalZoom=map.querySelector('[aria-label="画布缩放"]');
+    const firstChapter=map.querySelector(".zcs-chapter-card").parentElement;
+    async function expectAttachedEdge() {
+      await waitFor(()=>{
+        const path=map.querySelector(".zcs-paragraph-wires path[data-kind]");
+        if (!path?.getAttribute("d")) return false;
+        const pt=path.getPointAtLength(0).matrixTransform(path.getScreenCTM());
+        const box=firstChapter.getBoundingClientRect();
+        return Math.abs(pt.x-box.right)<2 && Math.abs(pt.y-(box.top+box.height/2))<2;
+      },"visible SVG endpoint at chapter card in detached window");
+    }
+    for (const z of ["0.75","1.25","1"]) {
+      externalZoom.value=z;
+      externalZoom.dispatchEvent(new map.ownerDocument.defaultView.Event("change"));
+      await expectAttachedEdge();
+    }
+    firstChapter.style.width="330px";
+    await expectAttachedEdge();
+    firstChapter.style.removeProperty("width");
+
     map.querySelector(".zcs-chapter-card").click();
     await waitFor(() => map.textContent.includes("概念 · 界定折叠概念"), "automatic map generation").catch(async e=>{
       const s=await M.ParagraphGraph.sourceFor(attachment);
@@ -529,7 +549,7 @@ async function runResearchFixture() {
         })});
       }
       return JSON.stringify({rows:input.paragraphs.map(p=>prompt.includes('"detail"') ?
-        {id:p.id,detail:{guide:"解释折叠实验。",questions:["如何验证？"]}} :
+        {id:p.id,detail:{guide:"解释折叠实验。",questions:["比较两种折叠方向时，如何验证角度、网格与重复测量次数都能支持同一个解释？".repeat(4)]}} :
         {id:p.id,title:"概述折叠",category:"实验",action:"比较折叠步骤",links:[]})});
     };
     try {
@@ -568,8 +588,12 @@ async function runResearchFixture() {
         return "可比较两种折叠角度。";
       };
       const questionSelect = composer.previousElementSibling;
-      questionSelect.selectedIndex = 1;
-      questionSelect.dispatchEvent(new win.Event("change"));
+      questionSelect.open=true;
+      const chosenQuestion=questionSelect.querySelectorAll("button")[1];
+      if (chosenQuestion.scrollWidth>chosenQuestion.clientWidth+1 ||
+          chosenQuestion.getBoundingClientRect().right>questionSelect.closest("article").getBoundingClientRect().right+1)
+        throw Error("Question escaped card bounds");
+      chosenQuestion.click();
       composer.value="我想比较折叠角度";
       composer.dispatchEvent(new win.Event("input"));
       submit.click();
@@ -577,7 +601,7 @@ async function runResearchFixture() {
       retry.click();
       await waitFor(()=>diagram.textContent.includes("GPT-6.1 Sol：可比较两种折叠角度。"),"persisted reader reply");
       const turns = (await M.ParagraphGraph.load(attachment,version)).state.discussions[joined.id];
-      if (turns.length!==1 || turns[0].question!==questionSelect.value || !turns[0].question || turns[0].text!=="我想比较折叠角度" || !turns[0].reply) throw Error("Missing saved discussion");
+      if (turns.length!==1 || turns[0].question!==chosenQuestion.textContent || !turns[0].question || turns[0].text!=="我想比较折叠角度" || !turns[0].reply) throw Error("Missing saved discussion");
       M.ResearchModels.infer = async () => { throw Error("Repeated completed inference"); };
       bulk.click();
       await waitFor(()=>!bulk.disabled,"resume completed paper");

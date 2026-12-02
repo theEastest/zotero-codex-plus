@@ -100,10 +100,10 @@
     actions.append(zoom,separate,float,close);
     toolbar.append(el("strong", "段落脉络图"), actions);
     const ns = "http://www.w3.org/2000/svg";
-    const overview = view.doc.createElementNS(ns, "svg");
+    const overview = workspace.ownerDocument.createElementNS(ns, "svg");
     overview.classList.add("zcs-paragraph-overview");
     overview.setAttribute("aria-label", "全图导航");
-    const bounds = view.doc.createElementNS(ns,"rect");
+    const bounds = workspace.ownerDocument.createElementNS(ns,"rect");
     bounds.classList.add("zcs-map-window");
     function updateOverview() {
       const scale = Number(zoom.value);
@@ -128,14 +128,24 @@
     evidence.setAttribute("aria-label","段落关系依据");
     evidence.hidden = true;
     workspace.append(toolbar, tabs, status, job, evidence, viewport, overview);
-    let currentChapter = 0, paintedChapter = null, drawFrame = 0, drawCurrent = null;
+    let currentChapter = 0, paintedChapter = null, drawFrame = 0, drawWindow = null, drawCurrent = null;
     const chapterViews = new Map(), replyDrafts = new Map(), replyStates = new Map();
     function scheduleDraw() {
       if (drawFrame || !drawCurrent) return;
-      drawFrame = view.doc.defaultView.requestAnimationFrame(() => {
+      drawWindow = workspace.ownerDocument.defaultView;
+      drawFrame = drawWindow.requestAnimationFrame(() => {
         drawFrame = 0;
         drawCurrent?.();
       });
+    }
+    function observeCanvas() {
+      if (drawFrame) drawWindow.cancelAnimationFrame(drawFrame);
+      drawFrame=0;
+      observer?.disconnect();
+      observer=new workspace.ownerDocument.defaultView.ResizeObserver(scheduleDraw);
+      for (const node of [list,viewport]) observer.observe(node);
+      for (const button of buttons.values()) observer.observe(button.parentElement);
+      scheduleDraw();
     }
     function switchChapter(index, target) {
       if (index === currentChapter && !target) return;
@@ -215,18 +225,18 @@
           void global.Zotero.Reader.open(attachment.id).then(()=>{
             if (!host.closed && !w.closed) { bindScroll(); w.focus(); }
           }).catch(error=>{status.textContent=error.message;});
-          scheduleDraw();
+          observeCanvas();
           w.addEventListener("unload",()=>{
             host.window=null;
             if (!host.closed) {
               host.root.replaceChildren(workspace);
               float.textContent="独立窗口";
-              scheduleDraw();
+              observeCanvas();
             }
           },{once:true});
         },{once:true});
       }
-      scheduleDraw();
+      observeCanvas();
       function dispose() {
         if (!host || host.closed) return;
         host.closed=true;
@@ -274,7 +284,7 @@
       currentChapter = 0;
       paintedChapter = null;
       chapterViews.clear();
-      if (drawFrame) view.doc.defaultView.cancelAnimationFrame(drawFrame);
+      if (drawFrame) drawWindow.cancelAnimationFrame(drawFrame);
       drawFrame = 0;
       drawCurrent = null;
       tabs.replaceChildren();
@@ -458,7 +468,7 @@
       evidence.hidden = true;
       evidence.replaceChildren();
       list.replaceChildren();
-      const svg = view.doc.createElementNS(ns, "svg");
+      const svg = workspace.ownerDocument.createElementNS(ns, "svg");
       svg.classList.add("zcs-paragraph-wires");
       svg.setAttribute("aria-label", "段落连线");
       list.append(svg);
@@ -699,23 +709,34 @@
             }
           }
           const draft=replyDrafts.get(draftKey) || {text:"",question:""};
-          const question=el("select"), input=el("textarea"), send=el("button","保存并请 GPT-6.1 Sol 评论");
+          const question=el("details"), choice=el("summary",draft.question || "补充本段");
+          const input=el("textarea"), send=el("button","保存并请 GPT-6.1 Sol 评论");
+          question.className="zcs-card-questions";
           question.setAttribute("aria-label","回答哪一个问题");
+          question.append(choice);
           for (const q of ["",...new Set([...(data?.detail?.questions || []),...(draft.question?[draft.question]:[])])]) {
-            const option=el("option",q || "补充本段"); option.value=q; question.append(option);
+            const option=el("button",q || "补充本段");
+            option.type="button";
+            option.onclick=()=>{
+              draft.question=q;
+              replyDrafts.set(draftKey,draft);
+              choice.textContent=option.textContent;
+              question.open=false;
+              choice.focus();
+            };
+            question.append(option);
           }
-          question.value=draft.question;
           input.placeholder="写下你的回答或补充";
           input.setAttribute("aria-label",input.placeholder);
           input.value=draft.text;
           send.disabled=!draft.text.trim();
-          input.oninput=question.onchange=()=>{
-            draft.text=input.value; draft.question=question.value;
+          input.oninput=()=>{
+            draft.text=input.value;
             replyDrafts.set(draftKey,draft); send.disabled=!draft.text.trim();
           };
           send.onclick=async()=>{
             if (!input.value.trim()) return;
-            const turn={id:global.Zotero.Utilities.randomString(24),question:question.value,text:input.value.trim()};
+            const turn={id:global.Zotero.Utilities.randomString(24),question:draft.question,text:input.value.trim()};
             send.disabled=true;
             replyDrafts.delete(draftKey);
             await submit(p,turn);
@@ -744,7 +765,7 @@
       const miniNodes = new Map();
       overview.replaceChildren();
       for (const id of buttons.keys()) {
-        const rect = view.doc.createElementNS(ns,"rect");
+        const rect = workspace.ownerDocument.createElementNS(ns,"rect");
         miniNodes.set(id,rect);
         overview.append(rect);
       }
@@ -770,11 +791,11 @@
         evidence.querySelector("button").focus({preventScroll:true});
       }
       const wires = edgeRows.map(edge => {
-        const path = view.doc.createElementNS(ns,"path"), label = view.doc.createElementNS(ns,"text");
+        const path = workspace.ownerDocument.createElementNS(ns,"path"), label = workspace.ownerDocument.createElementNS(ns,"text");
         path.dataset.kind = edge.type;
         if (!edge.main) path.setAttribute("stroke-dasharray","5 3");
         label.textContent = graphAPI.relations[edge.type] || (chapter ? "同章导览" : "章节顺序");
-        const group = view.doc.createElementNS(ns,"g");
+        const group = workspace.ownerDocument.createElementNS(ns,"g");
         group.append(path,label);
         let hit;
         if (chapter && edge.type !== "structure") {
@@ -782,7 +803,7 @@
           group.setAttribute("role","button");
           group.setAttribute("tabindex","0");
           group.setAttribute("aria-label","查看 P"+edge.from+" 到 P"+edge.to+" 的"+label.textContent+"依据");
-          hit = view.doc.createElementNS(ns,"path");
+          hit = workspace.ownerDocument.createElementNS(ns,"path");
           hit.classList.add("zcs-edge-hit");
           group.prepend(hit);
           group.addEventListener("click",() => showEvidence(edge,group));
@@ -808,29 +829,36 @@
       }
       paintNeighborhood();
       function draw() {
-        const base = list.getBoundingClientRect();
+        const transform=svg.getScreenCTM();
+        if (!transform || !svg.clientWidth || !transform.a || !transform.d) return;
+        // Cards are measured in viewport pixels; routes use this SVG's user coordinates.
         const rects = new Map();
-        for (const [id,btn] of buttons) rects.set(id,btn.parentElement.getBoundingClientRect());
+        for (const [id,btn] of buttons) {
+          const r=btn.parentElement.getBoundingClientRect();
+          rects.set(id,{left:(r.left-transform.e)/transform.a,right:(r.right-transform.e)/transform.a,
+            top:(r.top-transform.f)/transform.d,bottom:(r.bottom-transform.f)/transform.d,
+            width:r.width/transform.a,height:r.height/transform.d});
+        }
         overview.setAttribute("viewBox", "0 0 "+Math.max(list.offsetWidth,viewport.scrollWidth/scale)+" "+Math.max(list.offsetHeight,viewport.scrollHeight/scale));
         for (const [id,card] of rects) {
           const rect = miniNodes.get(id);
-          rect.setAttribute("x",(card.left-base.left)/scale);
-          rect.setAttribute("y",(card.top-base.top)/scale);
-          rect.setAttribute("width",card.width/scale);
-          rect.setAttribute("height",card.height/scale);
+          rect.setAttribute("x",card.left);
+          rect.setAttribute("y",card.top);
+          rect.setAttribute("width",card.width);
+          rect.setAttribute("height",card.height);
         }
         updateOverview();
         for (const {edge:e,path,label,hit} of wires) {
           const a = rects.get(e.from), b = rects.get(e.to);
-          const x1 = (a.right-base.left)/scale, x2 = (b.left-base.left)/scale;
-          const y1 = (a.top+a.height/2-base.top)/scale, y2 = (b.top+b.height/2-base.top)/scale;
+          const x1 = a.right, x2 = b.left;
+          const y1 = a.top+a.height/2, y2 = b.top+b.height/2;
           const mid = (x1+x2)/2;
           path.setAttribute("d", "M"+x1+" "+y1+" C"+mid+" "+y1+" "+mid+" "+y2+" "+x2+" "+y2+
             " m-6 -3 l6 3 -6 3");
           let labelY = (y1+y2)/2-6;
           if (x2 <= x1) {
-            const start = (a.bottom-base.top)/scale, end = (b.top-base.top)/scale;
-            const ax = (a.left+a.width/2-base.left)/scale, bx = (b.left+b.width/2-base.left)/scale;
+            const start = a.bottom, end = b.top;
+            const ax = a.left+a.width/2, bx = b.left+b.width/2;
             const channel = end-20;
             path.setAttribute("d","M"+ax+" "+start+" V"+channel+" H"+bx+" V"+end+" m-3 -6 l3 6 3 -6");
             labelY = channel-3;
@@ -849,11 +877,7 @@
       if (chapter && active) buttons.get(active)?.setAttribute("aria-current", "location");
       viewport.scrollTo((location?.left || 0) * scale,(location?.top || 0) * scale);
       drawCurrent = draw;
-      observer = new view.doc.defaultView.ResizeObserver(scheduleDraw);
-      observer.observe(list);
-      observer.observe(viewport);
-      for (const b of buttons.values()) observer.observe(b.parentElement);
-      scheduleDraw();
+      observeCanvas();
       status.textContent = !source.chapters.length ? "此 PDF 未识别到可定位的正文或附录段落。" : chapter ? chapter.title+" · "+nodes.length+" 段 · 已导读 "+
         nodes.filter(p=>state.rows[p.id]?.detail).length+" 段"
         : source.chapters.length+" 个章节页签 · "+source.chapters.reduce((n,c)=>n+c.nodes.length,0)+" 个阅读段落";
