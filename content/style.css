@@ -2426,3 +2426,11 @@ display: flex;
 .zcs-paragraph-column article[data-size="large"] { --card-width:288px; --open-width:450px; --card-height:58px; }
 .zcs-paragraph-column article[data-size] > button { min-height:var(--card-height); }
 .zcs-paragraph-column article[data-size]:has([aria-expanded="true"]) { width:min(var(--open-width),78vw); }
+
+.zcs-shell.zcs-map-host { flex:1; height:100%; min-height:0; min-width:0; padding:0; color-scheme:light dark; }
+.zcs-map-host .zcs-paragraph-workspace { position:relative; display:flex; flex-direction:column; inset:auto;
+  flex:1; width:100%; height:100%; max-height:none; margin:0; border:0; border-radius:0; box-shadow:none; }
+.zcs-map-host .zcs-paragraph-workspace header { flex-wrap:wrap; }
+.zcs-paragraph-workspace button[hidden] { display:none; }
+
+.zcs-map-window-tools { margin:auto; display:flex; gap:10px; }

@@ -68,7 +68,13 @@
   }
   function cursorMatches(text, cursor) { return cursor && text.length === cursor[0] && revision(text)[1] === cursor[1]; }
 
-  async function execute(action, { attachment, choices, manager, ensureCurrent, run, source, language }) {
+  let running=0;
+  async function execute(action, options) {
+    running++;
+    try { return await runAction(action, options); }
+    finally { running--; }
+  }
+  async function runAction(action, { attachment, choices, manager, ensureCurrent, run, source, language }) {
     const zotero = global.Zotero;
     const engine = modules.ResearchAnnotations;
     const paper = source || await pdfSource(attachment);
@@ -190,7 +196,7 @@
     return prepared.map(entry => entry.text).join("\n\n") + review;
   }
 
-  const api = { pdfSource, buildGuide, execute };
+  const api = { get busy() { return running>0; }, pdfSource, buildGuide, execute };
   modules.ResearchGuide = api;
   if (typeof module !== "undefined") module.exports = api;
 })(globalThis);

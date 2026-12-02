@@ -5327,6 +5327,7 @@
 
     async shutdown() {
       this.shuttingDown = true;
+      for (const host of global.ZoteroCodexModules?.ParagraphPanel?.hosts.values() || []) host.close();
       this.pdfTextCache.clear();
       this.pdfTextRequests.clear();
       this.preparations.clear();

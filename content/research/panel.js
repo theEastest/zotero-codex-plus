@@ -245,7 +245,7 @@
       catch (error) { status.textContent = error.message; }
       finally { exportButton.disabled = false; }
     });
-    const map=modules.ParagraphPanel.mount(view,element);
+    let map=modules.ParagraphPanel.mount(view,element,replaceMap);
     panel.insertBefore(map,status);
     const panes=[settings,discovery,map];
     const labels=[t("Research defaults","科研默认设置"),t("Find new papers","检索新论文"),t("Paragraph map","段落脉络图")];
@@ -259,7 +259,11 @@
       nav.append(button);
       button.onclick=()=>{
         const open=button.getAttribute("aria-expanded")!=="true";
-        const next=open ? pane : null;
+        if (index===2 && open) {
+          const host=modules.ParagraphPanel.hosts.get(view.context?.attachmentID);
+          if (host) { host.focus(!!host.window); return; }
+        }
+        const next=open ? panes[index] : null;
         map.open=next===map;
         settings.hidden=next!==settings;
         discovery.hidden=next!==discovery;
@@ -269,7 +273,17 @@
       };
       return button;
     });
-    map.addEventListener("toggle",()=>{
+    function replaceMap() {
+      const old=map;
+      old.removeEventListener("toggle",syncMap);
+      map=modules.ParagraphPanel.mount(view,element,replaceMap);
+      map.id=old.id;
+      panes[2]=map;
+      old.replaceWith(map);
+      map.addEventListener("toggle",syncMap);
+      syncMap();
+    }
+    function syncMap() {
       buttons[2].setAttribute("aria-expanded",String(map.open));
       if (map.open) {
         settings.hidden=discovery.hidden=true;
@@ -277,7 +291,8 @@
         buttons[1].setAttribute("aria-expanded","false");
       }
       status.hidden=settings.hidden && discovery.hidden && !map.open;
-    });
+    }
+    map.addEventListener("toggle",syncMap);
     return panel;
   }
   (global.ZoteroCodexModules ||= {}).ResearchPanel = { mount };

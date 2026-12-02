@@ -2,7 +2,9 @@
   "use strict";
   const modules = (global.ZoteroCodexModules ||= {});
   const graphAPI = modules.ParagraphGraph;
-  function mount(view, el) {
+  const hosts = new Map();
+  function mount(view, el, replaceSidebarMap) {
+    let host = null;
     const panel = el("details"),
       heading = el("summary", "段落脉络图");
     panel.className = "zcs-paragraph-panel";
@@ -27,7 +29,7 @@
     all.onclick = async () => {
       if (!attachment || all.disabled) return;
       const pdf = attachment, epoch = view.contextEpoch;
-      const current = () => !view.destroyed && view.contextEpoch === epoch;
+      const current = () => host ? !host.closed : !view.destroyed && view.contextEpoch === epoch;
       all.disabled = true;
       job.hidden = false;
       jobStage.textContent = "正在读取全篇进度…";
@@ -92,7 +94,10 @@
       viewport.scrollTo(x - viewport.clientWidth / 2, y - viewport.clientHeight / 2);
       scheduleDraw();
     };
-    actions.append(zoom, close);
+    const separate=el("button","独立标签页"), float=el("button","独立窗口");
+    separate.type=float.type="button";
+    separate.disabled=float.disabled=true;
+    actions.append(zoom,separate,float,close);
     toolbar.append(el("strong", "段落脉络图"), actions);
     const ns = "http://www.w3.org/2000/svg";
     const overview = view.doc.createElementNS(ns, "svg");
@@ -162,9 +167,80 @@
       }
     }
     panel.append(heading, workspace);
-    close.onclick = () => { panel.open = false; };
+    function openHost(asWindow) {
+      if (!attachment) return;
+      const win=view.doc.defaultView, tabsAPI=win.Zotero_Tabs;
+      const prior=hosts.get(attachment.id);
+      if (prior && prior!==host) { panel.open=false; prior.focus(asWindow); return; }
+      if (!host) {
+        const title="段落脉络图 · "+(view.context?.title || attachment.getField("title") || attachment.key);
+        const tab=tabsAPI.add({type:"paragraph-map",title,data:{},select:false,onClose:()=>dispose()});
+        const root=el("div");
+        root.className="zcs-shell zcs-map-host";
+        tab.container.append(root);
+        workspace.hidePopover();
+        workspace.removeAttribute("popover");
+        root.append(workspace);
+        host={tab,root,title,focus:openHost,closed:false,window:null,
+          close:()=>tabsAPI.close(tab.id)};
+        hosts.set(attachment.id,host);
+        win.addEventListener("unload",dispose,{once:true});
+        replaceSidebarMap();
+        separate.hidden=true;
+        close.textContent="关闭脉络图";
+      }
+      if (!asWindow) {
+        if (host.window) host.window.close();
+        tabsAPI.select(host.tab.id);
+      } else if (host.window) host.window.focus();
+      else {
+        const w=win.openDialog("chrome://zotero-codex-map/content/map-window.xhtml","_blank",
+          "chrome,dialog=no,resizable,centerscreen,width=900,height=740");
+        host.window=w;
+        w.addEventListener("load",()=>{
+          if (host.closed || w.closed) return;
+          w.document.title=host.title;
+          const style=w.document.createElementNS("http://www.w3.org/1999/xhtml","style");
+          style.textContent=view.manager.stylesheetText;
+          w.document.documentElement.append(style);
+          w.document.getElementById("map-root").append(workspace);
+          float.textContent="返回标签页";
+          const tools=el("div");
+          tools.className="zcs-map-window-tools";
+          const show=el("button","显示独立窗口"), dock=el("button","放回标签页");
+          show.onclick=()=>w.focus();
+          dock.onclick=()=>openHost(false);
+          tools.append(show,dock);
+          host.root.replaceChildren(tools);
+          void global.Zotero.Reader.open(attachment.id).then(()=>{
+            if (!host.closed && !w.closed) { bindScroll(); w.focus(); }
+          }).catch(error=>{status.textContent=error.message;});
+          scheduleDraw();
+          w.addEventListener("unload",()=>{
+            host.window=null;
+            if (!host.closed) {
+              host.root.replaceChildren(workspace);
+              float.textContent="独立窗口";
+              scheduleDraw();
+            }
+          },{once:true});
+        },{once:true});
+      }
+      scheduleDraw();
+      function dispose() {
+        if (!host || host.closed) return;
+        host.closed=true;
+        win.removeEventListener("unload",dispose);
+        hosts.delete(attachment.id);
+        host.window?.close();
+        reset();
+      }
+    }
+    separate.onclick=()=>openHost(false);
+    float.onclick=()=>openHost(!host?.window);
+    close.onclick = () => { if (host) host.close(); else panel.open=false; };
     workspace.onkeydown = event => {
-      if (event.key === "Escape") { event.preventDefault(); panel.open = false; }
+      if (!host && event.key === "Escape") { event.preventDefault(); panel.open = false; }
     };
     let generateOnOpen = false, renderID = 0;
     view.openParagraphMap = (generateMissing = false) => {
@@ -257,6 +333,8 @@
     }
     async function task(id, labelsOnly = false) {
       if (!attachment || !source) return;
+      if (host && (view.destroyed || view.context?.attachmentID!==attachment.id))
+        throw Error("请先在原侧栏选中这篇论文，再生成段落关系。");
       if (view.elements.input.value.trim() || view.images.length || view.editingMessage)
         throw Error("请先发送或暂存当前草稿。");
       if (
@@ -528,7 +606,7 @@
                   chapter:currentChapter,
                   version: source.version,
                 });
-                panel.open = false;
+                if (!host) panel.open = false;
               } catch (e) {
                 status.textContent = e.message;
               }
@@ -550,7 +628,7 @@
                 jump.onclick=async()=>{
                   try {
                     await graphAPI.call("focus_paper_paragraph",attachment,{version:source.version,id:n.id,page:part.page,chapter:undefined});
-                    panel.open=false;
+                    if (!host) panel.open=false;
                   } catch(e) {status.textContent=e.message;}
                 };
                 extra.append(jump);
@@ -677,7 +755,7 @@
           button.onclick = async () => {
             try {
               await graphAPI.call("focus_paper_paragraph",attachment,{ id, page, version:source.version });
-              panel.open = false;
+              if (!host) panel.open = false;
             } catch (e) { status.textContent = e.message; }
           };
           evidence.append(button);
@@ -781,7 +859,9 @@
 
     }
     panel.addEventListener("toggle", async () => {
+      if (host) return;
       reset();
+      separate.disabled=float.disabled=true;
       if (!panel.open) { workspace.hidePopover(); generateOnOpen = false; return; }
       workspace.showPopover();
       const token = version,
@@ -794,6 +874,7 @@
         const data = await graphAPI.sourceFor(pdf);
         if (token !== version || epoch !== view.contextEpoch || view.destroyed) return;
         attachment = pdf;
+        separate.disabled=float.disabled=false;
         rawSource = source = data;
         buildTabs();
         graphAPI.listeners.add(changed);
@@ -808,5 +889,5 @@
     });
     return panel;
   }
-  modules.ParagraphPanel = { mount };
+  modules.ParagraphPanel = { mount, hosts };
 })(globalThis);

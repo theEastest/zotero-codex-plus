@@ -577,6 +577,30 @@ async function runResearchFixture() {
 
     } finally { M.ResearchModels.infer = originalInfer; }
     }
+    const promote=[...diagram.querySelectorAll("button")].find(b=>b.textContent==="独立标签页");
+    promote.click();
+    const host=await waitFor(()=>M.ParagraphPanel.hosts.get(attachment.id),"standalone map tab");
+    await waitFor(()=>win.Zotero_Tabs.selectedID===host.tab.id && host.root.contains(map),"selected map tab");
+    const pop=[...map.querySelectorAll("button")].find(b=>b.textContent==="独立窗口");
+    pop.click();
+    await waitFor(()=>host.window && map.ownerDocument===host.window.document,"detached map window").catch(e=>{ const w=host.window; throw Error(e.message+" · "+[!!w,w?.closed,w?.document?.readyState,w?.document?.documentElement?.localName,w?.document?.getElementById("map-root")?.localName,map.ownerDocument===win.document,host.root.contains(map),w?.document?.title].join("/")); });
+    const zoom=map.querySelector('[aria-label="画布缩放"]');
+    zoom.value="0.75";
+    zoom.dispatchEvent(new host.window.Event("change"));
+    if (map.querySelector(".zcs-paragraph-list").style.zoom!=="0.75") throw Error("Detached map zoom");
+    await waitFor(()=>win.Zotero_Tabs.selectedID===reader.tabID,"map alongside PDF");
+    if (!map.querySelector(".zcs-paragraph-title") || host.window.closed) throw Error("Detached graph lost content");
+    const paperLink=[...map.querySelectorAll("article button")].find(b=>!b.closest("[hidden]") && b.textContent.startsWith("原文 p."));
+    if (!paperLink) throw Error("Detached map missing PDF link");
+    paperLink.click();
+    await waitFor(()=>pdfView.currentPageNumber===Number(paperLink.textContent.split("p.").at(-1)),"detached map PDF navigation");
+    if (!host.window || map.ownerDocument!==host.window.document) throw Error("PDF navigation dismissed map");
+    const rect=map.getBoundingClientRect();
+    if (rect.width<200 || rect.height<200) throw Error("Detached viewport collapsed");
+    pop.click();
+    await waitFor(()=>!host.window && host.root.contains(map),"returned to map tab");
+    host.close();
+    if (M.ParagraphPanel.hosts.has(attachment.id)) throw Error("Closed map leaked");
     const splitAttachment=await Zotero.Attachments.importFromFile({file:path("split-paper.pdf"),parentItemID:parent.id});
     const splitSource=await M.ParagraphGraph.sourceFor(splitAttachment);
     const drawn=splitSource.chapters.flatMap(c=>c.nodes);
@@ -590,6 +614,12 @@ async function runResearchFixture() {
     }
     report.scrollMatched = first;
     report.paragraphCount = nodes.length;
+    win.ZoteroPane.openPreferences("zotero-codex-settings");
+    const prefs=await waitFor(()=>Array.from(Services.wm.getEnumerator(null)).find(w=>w.document?.querySelector(".zcs-plugin-update button")?.textContent),"native update preferences");
+    const update=prefs.document.querySelector(".zcs-plugin-update");
+    if (!update.textContent.includes(ZoteroCodexPlugin.version) || !/检查更新|Check for updates/.test(update.textContent))
+      throw Error("Missing installed version or update action");
+    prefs.close();
     report.done = true;
     await state(report);
   } catch (error) {

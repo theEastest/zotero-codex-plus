@@ -111,6 +111,7 @@ interface ZoteroCodexModuleRegistry {
   CodexClient: CodexClientModule;
   Localization: LocalizationModule;
   Preferences: PreferencesModule;
+  PluginUpdate: { mount(root: Element, id: string, version: string, busy: () => boolean): void };
   Protocol: ProtocolModule;
   RuntimeSettings: RuntimeSettingsModule;
   Sidebar: SidebarModule;

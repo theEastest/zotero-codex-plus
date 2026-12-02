@@ -9,7 +9,11 @@ function install({ version }) {
   log(`Installed ${version}`);
 }
 
+var mapChrome;
 async function startup({ id, version, rootURI }) {
+  const registrar=Cc["@mozilla.org/addons/addon-manager-startup;1"].getService(Ci.amIAddonManagerStartup);
+  mapChrome=registrar.registerChrome(Services.io.newURI(rootURI+"manifest.json"),
+    [["content","zotero-codex-map","content/"]]);
   await Zotero.uiReadyPromise;
 
   for (const script of [
@@ -34,6 +38,7 @@ async function startup({ id, version, rootURI }) {
     "content/research/tools.js",
     "content/research/mcp.js",
     "content/research/panel.js",
+    "content/research/update.js",
     "content/sidebar.js",
     "content/main.js",
   ]) {
@@ -61,6 +66,8 @@ async function shutdown() {
   catch (error) {
     log("Shutdown failed", error);
   }
+  mapChrome?.destruct();
+  mapChrome=null;
   ZoteroCodexPlugin = undefined;
 }
 

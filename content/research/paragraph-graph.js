@@ -974,6 +974,7 @@
     } finally { bulkJobs.delete(key); }
   }
   const api = {
+    get busy() { return bulkJobs.size>0 || pendingReplies.size>0; },
     categories, checkedLabel, labelNeighbors, shortNeighbors, readingView, proseChapters, cardSize,
     relations, completePaper, commentOnCard,
     chaptersFor, chapterEdges, skipBibliography,

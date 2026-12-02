@@ -57,7 +57,13 @@
     } finally { global.clearTimeout(timer); }
   }
 
+  let pendingInference=0;
   async function infer(manager, choice, prompt) {
+    pendingInference++;
+    try { return await runInference(manager,choice,prompt); }
+    finally { pendingInference--; }
+  }
+  async function runInference(manager, choice, prompt) {
     const { Subprocess } = global.ChromeUtils.importESModule("resource://gre/modules/Subprocess.sys.mjs");
     const modules = global.ZoteroCodexModules;
     const preferences = key => manager.getPreference(key);
@@ -117,7 +123,7 @@
     }
     return {primary:read("Primary"),review:read("Review")};
   }
-  const api = { choices, listModels, cliArguments, parseResponse, infer, runModels };
+  const api = { get busy() {return pendingInference>0;}, choices, listModels, cliArguments, parseResponse, infer, runModels };
   (global.ZoteroCodexModules ||= {}).ResearchModels = api;
   if (typeof module !== "undefined") module.exports = api;
 })(globalThis);

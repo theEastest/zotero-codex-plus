@@ -110,7 +110,10 @@ var ZoteroCodexPlugin: ZoteroCodexPluginObject = {
           workingDirectory: PathUtils.join(Zotero.DataDirectory.dir, "codex-sidebar", "workspace"),
         }),
         apply: (values, options) => this.applySettings(values, options),
-        mount: (root) => modules.Preferences!.mount(root, Zotero.CodexSidebar!.settings),
+        mount: (root) => {
+          modules.Preferences!.mount(root, Zotero.CodexSidebar!.settings);
+          modules.PluginUpdate?.mount(root, id, version, () => this.runtimeBusy());
+        },
       },
     };
     await Zotero.PreferencePanes.register({
