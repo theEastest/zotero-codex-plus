@@ -196,7 +196,10 @@
       finally { find.disabled = false; }
     });
     const actions = element("div");
-    settings.insertBefore(actions, exportRow);
+    const automatic=element("div");
+    automatic.hidden=true;
+    automatic.append(actions);
+    panel.insertBefore(automatic,status);
     let busy = false;
     for (const [id, label] of [["guide", t("Read and annotate", "导读并批注")], ["keyPassages", t("Annotate key passages", "批注全文关键处")], ["discuss", t("Continue discussion", "继续讨论")]]) {
       const button = element("button", label);
@@ -247,8 +250,8 @@
     });
     let map=modules.ParagraphPanel.mount(view,element,replaceMap);
     panel.insertBefore(map,status);
-    const panes=[settings,discovery,map];
-    const labels=[t("Research defaults","科研默认设置"),t("Find new papers","检索新论文"),t("Paragraph map","段落脉络图")];
+    const panes=[settings,discovery,map,automatic];
+    const labels=[t("Research defaults","科研默认设置"),t("Find new papers","检索新论文"),t("Paragraph map","段落脉络图"),t("Auto annotations","自动批注")];
     const buttons=labels.map((label,index)=>{
       const button=element("button",label);
       button.type="button";
@@ -260,11 +263,12 @@
       button.onclick=()=>{
         const open=button.getAttribute("aria-expanded")!=="true";
         if (index===2 && open) {
-          const host=modules.ParagraphPanel.hosts.get(view.context?.attachmentID);
-          if (host) { host.focus(!!host.window); return; }
+          view.openParagraphMap();
+          return;
         }
         const next=open ? panes[index] : null;
         map.open=next===map;
+        automatic.hidden=next!==automatic;
         settings.hidden=next!==settings;
         discovery.hidden=next!==discovery;
         if (next===discovery) collections();
@@ -290,7 +294,7 @@
         buttons[0].setAttribute("aria-expanded","false");
         buttons[1].setAttribute("aria-expanded","false");
       }
-      status.hidden=settings.hidden && discovery.hidden && !map.open;
+      status.hidden=automatic.hidden && settings.hidden && discovery.hidden && !map.open;
     }
     map.addEventListener("toggle",syncMap);
     return panel;

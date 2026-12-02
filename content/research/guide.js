@@ -87,9 +87,10 @@
     }
     if (action === "keyPassages") {
       const marks = engine.keyPassages(attachment);
-      const instruction = "Select only important method, result or limitation passages. Skip bibliography, notices, captions and figure labels. A page may have no key passage. Return JSON {annotations:[{page,section,quote_text,text}]}. Use at most remaining entries per physical page and avoid existing quotes. quote_text must be unique and verbatim on its page. Give the actual section and explain significance in " + language + ".";
+      const instruction = "Select only important method, result or limitation passages. Skip bibliography, notices, captions and figure labels. A page may have no key passage. Choose passage_id from the supplied page passages. Return JSON {annotations:[{page,section,passage_id,text}]}. Use at most remaining entries per physical page and avoid existing quotes. Never rewrite or reconstruct the source. Give the actual section and explain significance in " + language + ".";
       let added = 0, readable = false;
-      const warnings = new Set();
+      const warnings = new Set(), skipped=new Map();
+      const segmenter=new Intl.Segmenter(undefined,{granularity:"sentence"});
       for (let start = 1; start <= paper.count; start += 4) {
         const pages = [];
         for (let page = start; page <= Math.min(paper.count, start + 3); page++) {
@@ -97,7 +98,12 @@
           const existing = marks.filter(row => row.page === page).map(row => row.quote);
           if (existing.length >= 2) continue;
           const text = await paper.text(page);
-          if (text.trim()) pages.push({page, text, remaining: 2 - existing.length, existing});
+          if (text.trim()) {
+            // Preserve soft line breaks inside a sentence while segmenting the model input.
+            const flat=text.replace(/[-‐][ \t]*\r?\n[ \t]*/gu,"").replace(/\s+/gu," ").trim();
+            const passages=Array.from(segmenter.segment(flat),(s,i)=>({id:page+"."+ (i+1),quote:s.segment.trim()}));
+            pages.push({page,passages,remaining:2-existing.length,existing});
+          }
         }
         if (!pages.length) continue;
         readable = true;
@@ -107,18 +113,34 @@
         if (response.reviewError) warnings.add(response.reviewError);
         const rows = parseObject(response.answer).annotations;
         if (!Array.isArray(rows)) throw Error("Expected an annotations array");
-        const annotations = rows.map(row => {
-          if (!pages.some(p => p.page === row.page)) throw Error("Unexpected annotation page");
-          return {...row, comment: "[AI] " + citation(row), color: engine.colors.conclusion};
-        });
-        if (annotations.length) {
-          const keys = await engine.createAnnotations(zotero, attachment, annotations, paper.readPage, ensureCurrent, true);
-          for (const key of keys) remember(key, zotero.Items.getByLibraryAndKey(attachment.libraryID, key).annotationComment);
-          added += keys.length;
+        const pageData=new Map();
+        for (const row of rows) {
+          ensureCurrent();
+          const evidence=pages.find(p=>p.page===row?.page);
+          const quote=row?.passage_id==null ? row?.quote_text :
+            evidence?.passages.find(p=>p.id===row.passage_id)?.quote;
+          const page=evidence?.page || "?";
+          if (!evidence || !quote?.trim() || !row.section?.trim() || !row.text?.trim()) {
+            skipped.set(page,(skipped.get(page)||0)+1);
+            continue;
+          }
+          const spec={...row,quote_text:quote};
+          spec.comment="[AI] "+citation(spec);
+          spec.color=engine.colors.conclusion;
+          if (!pageData.has(page)) pageData.set(page,await paper.readPage(page));
+          try {
+            const keys=await engine.createAnnotations(zotero,attachment,[spec],()=>pageData.get(page),ensureCurrent,true);
+            for (const key of keys) remember(key,zotero.Items.getByLibraryAndKey(attachment.libraryID,key).annotationComment);
+            added+=keys.length;
+          } catch (error) {
+            if (error.code!=="PDF_QUOTE_LOCATION") throw error;
+            skipped.set(page,(skipped.get(page)||0)+1);
+          }
         }
       }
       if (!readable && !marks.length) throw Error("PDF has no searchable text. Add a local OCR layer and retry.");
-      return "已检查全文，新增 " + added + " 条关键批注。" + (warnings.size ? "\n复核未完成：" + [...warnings].join("、") : "");
+      return "已检查全文，新增 " + added + " 条关键批注。" +
+        (skipped.size ? "\n跳过无法核实原文位置或引用信息的候选：" + [...skipped].map(([p,n])=>"第 "+p+" 页 "+n+" 条").join("、")+"。" : "") + (warnings.size ? "\n复核未完成：" + [...warnings].join("、") : "");
     }
     const records = engine.listThreads(attachment);
     const initialCursor = readCursor();

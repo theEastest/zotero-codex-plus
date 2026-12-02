@@ -181,7 +181,7 @@
         workspace.hidePopover();
         workspace.removeAttribute("popover");
         root.append(workspace);
-        host={tab,root,title,focus:openHost,closed:false,window:null,
+        host={tab,root,title,focus:openHost,generate:()=>void completeMissing().catch(e=>{status.textContent=e.message;}),closed:false,window:null,
           close:()=>tabsAPI.close(tab.id)};
         hosts.set(attachment.id,host);
         win.addEventListener("unload",dispose,{once:true});
@@ -242,8 +242,11 @@
     workspace.onkeydown = event => {
       if (!host && event.key === "Escape") { event.preventDefault(); panel.open = false; }
     };
-    let generateOnOpen = false, renderID = 0;
+    let windowOnOpen = false, generateOnOpen = false, renderID = 0;
     view.openParagraphMap = (generateMissing = false) => {
+      const existing=hosts.get(view.context?.attachmentID);
+      if (existing) { existing.focus(true); if (generateMissing) existing.generate(); return; }
+      windowOnOpen=true;
       generateOnOpen ||= generateMissing;
       if (panel.open && source && generateOnOpen) {
         generateOnOpen = false;
@@ -862,8 +865,8 @@
       if (host) return;
       reset();
       separate.disabled=float.disabled=true;
-      if (!panel.open) { workspace.hidePopover(); generateOnOpen = false; return; }
-      workspace.showPopover();
+      if (!panel.open) { workspace.hidePopover(); windowOnOpen=generateOnOpen=false; return; }
+      if (!windowOnOpen) workspace.showPopover();
       const token = version,
         epoch = view.contextEpoch;
       try {
@@ -880,11 +883,12 @@
         graphAPI.listeners.add(changed);
         await render();
         if (token === version) {
+          if (windowOnOpen) { windowOnOpen=false; openHost(true); }
           bindScroll();
           if (generateOnOpen) { generateOnOpen = false; await completeMissing(); }
         }
       } catch (e) {
-        if (token === version) status.textContent = e.message;
+        if (token === version) { status.textContent=e.message; if (windowOnOpen && !host) { windowOnOpen=false; workspace.showPopover(); } }
       }
     });
     return panel;

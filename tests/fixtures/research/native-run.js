@@ -40,7 +40,7 @@ async function runResearchFixture() {
         "sidebar research controls",
       );
       const entries = [...panel.querySelectorAll(".zcs-research-nav button")];
-      if (entries.length!==3 || entries.some(b=>Math.abs(b.getBoundingClientRect().top-entries[0].getBoundingClientRect().top)>1))
+      if (entries.length!==4 || entries[3].textContent!=="自动批注" || entries.some(b=>Math.abs(b.getBoundingClientRect().top-entries[0].getBoundingClientRect().top)>1))
         throw Error("Research entry buttons do not share a row");
       if (panel.querySelector(".zcs-research-nav button").getAttribute("aria-expanded")!=="true") panel.querySelector(".zcs-research-nav button").click();
       return panel;
@@ -54,7 +54,7 @@ async function runResearchFixture() {
     settingsEntry.click();
     if ([...discoveryPanel.querySelectorAll(".zcs-research-nav button")].some(b=>b.getAttribute("aria-expanded")!=="false") ||
       !discoveryPanel.querySelector(".zcs-research-settings").hidden || !discoveryPanel.querySelector(".zcs-research-discovery").hidden)
-      throw Error("Research controls should collapse to three buttons");
+      throw Error("Research controls should collapse to four buttons");
 
     const row = {
       paperId: "fixture-grid",
@@ -194,9 +194,11 @@ async function runResearchFixture() {
     panel.scrollIntoView({ block: "center", behavior: "instant" });
     await Zotero.Promise.delay(600);
     await snapshot("sidebar.png");
+    panel.querySelectorAll(".zcs-research-nav button")[3].click();
+    if (guideButton.closest("[hidden]")) throw Error("Annotation actions hidden");
     guideButton.click();
-    const map = await waitFor(() => panel.querySelector(".zcs-paragraph-workspace:popover-open"), "analysis opens map");
-    if (map.getBoundingClientRect().width < win.innerWidth * 0.8) throw Error("Map is constrained to the sidebar");
+    let map = await waitFor(() => M.ParagraphPanel.hosts.get(attachment.id)?.window?.document.querySelector(".zcs-paragraph-workspace"), "analysis opens independent window");
+    if (map.getBoundingClientRect().width < 200) throw Error("Map is constrained to the sidebar");
     await waitFor(() => !guideButton.disabled, "guide complete");
     if (!parent.getNotes().length) throw Error("Sidebar guide: " + output.textContent);
     let threads = M.ResearchAnnotations.listThreads(attachment);
@@ -312,10 +314,14 @@ async function runResearchFixture() {
     const quotes = [[1,"We measure the paper folds using a grid."],[1,"We compare each side."],
       [2,"We use a paper square to measure each fold."],[2,"Each corner stays on the same square grid."],
       [2,"We compare both sides of each tile."]];
-    await storeAnswer({ annotations:quotes.map(([page,quote_text]) => ({...claim,page,quote_text})) });
+    await storeAnswer({annotations:[
+      {...claim,page:1,quote_text:"A fabricated sentence."},
+      {...claim,page:1,passage_id:"1.1"},
+      ...quotes.map(([page,quote_text])=>({...claim,page,quote_text}))]});
     for (const expected of [4,0]) {
       keyButton.click();
       await waitFor(()=>!keyButton.disabled,"key passage highlights");
+      if (expected===4 && !output.textContent.includes("第 1 页 1 条")) throw Error("Missing quote failure summary: "+output.textContent);
       if (!output.textContent.includes("新增 "+expected+" 条")) throw Error("Key passages: "+output.textContent);
     }
     const marked = M.ResearchAnnotations.keyPassages(attachment);
@@ -398,6 +404,7 @@ async function runResearchFixture() {
       throw Error("Label patch damaged paragraph analysis");
     const diagram = panel.querySelector(".zcs-paragraph-panel");
     diagram.open = true;
+    map=diagram.querySelector(".zcs-paragraph-workspace");
     const chapterTabs = await waitFor(()=>diagram.querySelectorAll(".zcs-chapter-tabs button").length >= 3 && diagram.querySelectorAll(".zcs-chapter-tabs button"),"two chapter tabs");
     chapterTabs[2].click();
     const titles = await waitFor(
@@ -494,6 +501,7 @@ async function runResearchFixture() {
     await waitFor(() => !diagram.open && pdfView.currentPageNumber === destinationPage, "relationship endpoint PDF jump");
     {
     diagram.open = true;
+    map=diagram.querySelector(".zcs-paragraph-workspace");
     const tab2 = await waitFor(()=>diagram.querySelectorAll(".zcs-chapter-tabs button")[2],"chapter for bulk generation");
     tab2.click();
     const button = await waitFor(()=>diagram.querySelector(".zcs-paragraph-title"),"draggable card");

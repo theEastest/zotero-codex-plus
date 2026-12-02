@@ -10,6 +10,11 @@
   }
 
   // Offsets refer to native Zotero PDF glyphs. Their rects are already in PDF user space.
+  function locationError(message) {
+    const error=new Error(message);
+    error.code="PDF_QUOTE_LOCATION";
+    return error;
+  }
   function locateQuote(chars, page, quote) {
     if (!Number.isInteger(page) || page < 1) throw new Error("A physical PDF page (1-based) is required");
     const needle = normalize(quote.replace(/[-‐]\s*\r?\n\s*/gu, ""));
@@ -32,8 +37,8 @@
         at = text.indexOf(needle, at + 1);
       }
     }
-    if (!matches.size) throw new Error("Quotation missing on PDF page " + page);
-    if (matches.size !== 1) throw new Error("Ambiguous quotation on PDF page " + page +
+    if (!matches.size) throw locationError("Quotation missing on PDF page " + page);
+    if (matches.size !== 1) throw locationError("Ambiguous quotation on PDF page " + page +
       "; provide more context. Candidate glyph offsets: " + [...matches.values()].map(m => m.start).join(", "));
     const { start, end } = matches.values().next().value;
     const rects = [];
@@ -46,14 +51,14 @@
           Math.max(line[2], r[2]), Math.max(line[3], r[3])] : [...r];
       }
       else if (normalize(glyph.u || glyph.c || "")) {
-        throw new Error("Missing glyph coordinates on PDF page " + page);
+        throw locationError("Missing glyph coordinates on PDF page " + page);
       }
       if (line && (glyph.lineBreakAfter || glyph.paragraphBreakAfter || i === end)) {
         rects.push(line);
         line = null;
       }
     }
-    if (!rects.length) throw new Error("No highlight coordinates on PDF page " + page);
+    if (!rects.length) throw locationError("No highlight coordinates on PDF page " + page);
     return { position: { pageIndex: page - 1, rects }, offset: start };
   }
 

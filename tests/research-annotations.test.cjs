@@ -48,3 +48,33 @@ test("annotation batch validates before writing, retries and appends without los
   assert.equal(thread.page_label, "iv");
   assert.equal(listThreads(attachment, { filter_color: colors.user }).length, 0);
 });
+
+test("a missing quote on physical page ten preserves a verified sibling and the next batch", async t=>{
+  const guide=require("../content/research/guide.js");
+  require("../content/research/models.js");
+  const items=[];
+  t.mock.method(global.ZoteroCodexModules.ResearchModels,"runModels",async (_choices,_instruction,{pages})=>{
+    const annotations=pages.flatMap(({page,passages})=>{
+      const base={page,section:"Methods",text:"The grid sets the reference."};
+      const valid={...base,passage_id:passages[0].id};
+      return page===10 ? [{...base,quote_text:"This sentence is absent."},valid] : page===13 ? [valid] : [];
+    });
+    return {answer:JSON.stringify({annotations})};
+  });
+  const previous=global.Zotero;
+  t.after(()=>{global.Zotero=previous;});
+  global.Zotero={DB:{executeTransaction:fn=>fn()},Items:{getByLibraryAndKey:(_,key)=>items.find(i=>i.key===key)},
+    Item:class {
+      dateModified="2026-01-02 03:04:05";
+      addTag(tag){this.tag=tag;}
+      hasTag(tag){return this.tag===tag;}
+      async save(){this.key=String(items.length+1);items.push(this);}
+    }};
+  const text="A fold follows the grid.";
+  const result=await guide.execute("keyPassages",{attachment:{id:10,key:"fixture",libraryID:1,getAnnotations:()=>items},
+    source:{count:13,text:async()=>text,readPage:async()=>({chars:glyphs([text])})},
+    manager:{getPreference:()=>"",setPreference(){}},ensureCurrent(){},language:"zh"});
+  assert.match(result,/新增 2 条/);
+  assert.match(result,/第 10 页 1 条/);
+  assert.deepEqual(items.map(i=>JSON.parse(i.annotationPosition).pageIndex),[9,12]);
+});
