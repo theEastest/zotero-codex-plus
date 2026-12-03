@@ -191,3 +191,17 @@ test("same-paper retrieval finds a later definition, preserves source text and c
   assert.ok(hits.length<=3 && hits.every(h=>h.text.length<=400 && ![1,11].includes(h.id)));
   assert.deepEqual(api.paperEvidence({chapters:[{nodes:[para(7,"Unrelated diagram.")]}]},[anchor],""),[]);
 });
+
+test("resolve bilingual display references separately from figure and citation numbers", () => {
+  assert.deepEqual(api.equationNumbers("every term in (1), Fig. 1, 方程（2.3）与式1，Eq. (S4b) [12]"), ["1","2.3","s4b"]);
+  assert.deepEqual(api.figureNumbers("Figure 1, 图2 和 Fig. 3a"), ["1","2","3a"]);
+  const line = (u, rect) => ({u, rect, lineBreakAfter:true});
+  const regions = api.equationRegions([
+    line("f(x) = x²  (1)",[45,10,130,21]),
+    line("（2）",[18,30,35,40]),line("x + y = z",[48,30,150,42]),
+    line("See the expression in (3)",[30,80,140,90])
+  ],5);
+  assert.deepEqual(regions.map(r=>[r.id,r.pageIndex]),[["1",5],["2",5]]);
+  assert.ok(regions[0].bbox[0]<45 && regions[0].bbox[1]<10 && regions[0].bbox[3]<30);
+  assert.ok(regions[1].bbox[0]<18 && regions[1].bbox[2]>150);
+});

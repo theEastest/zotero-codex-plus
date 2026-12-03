@@ -3,9 +3,9 @@
     "codex-sidebar@zotero.local": {
       "updates": [
         {
-          "version": "2026.331.16",
-          "update_link": "https://github.com/theEastest/zotero-codex-plus/releases/download/v2026.331.16/zotero-codex-sidebar-2026.331.16.xpi",
-          "update_hash": "sha256:30ebc112357a1a5ce7313484688e910064a70e07de8d51f826033871fcc8140c",
+          "version": "2026.331.17",
+          "update_link": "https://github.com/theEastest/zotero-codex-plus/releases/download/v2026.331.17/zotero-codex-sidebar-2026.331.17.xpi",
+          "update_hash": "sha256:dd8a2bb825e76e84e73aa50de6608eb69e27fb35c514114e21a13cac79917e2c",
           "applications": {
             "zotero": {
               "strict_min_version": "10.0",

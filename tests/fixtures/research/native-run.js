@@ -48,6 +48,13 @@ async function runResearchFixture() {
     const seed = new Zotero.Item("journalArticle");
     seed.setField("title", "Synthetic library entry");
     await seed.saveTx();
+    if (await IOUtils.exists(path("equation-paper.pdf"))) {
+      const pdf = await Zotero.Attachments.importFromFile({file:path("equation-paper.pdf"),parentItemID:seed.id});
+      const source = await M.ParagraphGraph.sourceFor(pdf);
+      const images = await M.ParagraphGraph.figureImages(null,pdf,source,{text:"every term in (1)"});
+      await IOUtils.writeJSON(path("equation-check.json"), images.map(({page,bbox,url})=>({page,bbox,bytes:url.length})));
+      if (!images.some(image=>image.page===1 && image.url)) throw Error("Missing cross-page crop for equation (1)");
+    }
     await win.ZoteroPane.selectItem(seed.id);
     const discoveryPanel = await openPanel();
     const settingsEntry=discoveryPanel.querySelector(".zcs-research-nav button");
@@ -216,13 +223,16 @@ async function runResearchFixture() {
     const externalZoom=map.querySelector('[aria-label="画布缩放"]');
     const firstChapter=map.querySelector(".zcs-chapter-card").parentElement;
     async function expectAttachedEdge() {
+      let coords;
       await waitFor(()=>{
         const path=map.querySelector(".zcs-paragraph-wires path[data-kind]");
         if (!path?.getAttribute("d")) return false;
         const pt=path.getPointAtLength(0).matrixTransform(path.getScreenCTM());
-        const box=firstChapter.getBoundingClientRect();
+        const box=map.querySelector(".zcs-chapter-card")?.parentElement.getBoundingClientRect();
+        if (!box) return false;
+        coords=[pt.x,pt.y,box.right,box.top+box.height/2];
         return Math.abs(pt.x-box.right)<2 && Math.abs(pt.y-(box.top+box.height/2))<2;
-      },"visible SVG endpoint at chapter card in detached window");
+      },"visible SVG endpoint at chapter card in detached window").catch(e=>{throw Error(e.message+" "+JSON.stringify([externalZoom.value,coords]));});
     }
     for (const z of ["0.75","1.25","1"]) {
       externalZoom.value=z;
@@ -624,6 +634,34 @@ async function runResearchFixture() {
     if (map.querySelector(".zcs-paragraph-list").style.zoom!=="0.75") throw Error("Detached map zoom");
     await waitFor(()=>win.Zotero_Tabs.selectedID===reader.tabID,"map alongside PDF");
     if (!map.querySelector(".zcs-paragraph-title") || host.window.closed) throw Error("Detached graph lost content");
+    const nativeModel=M.ResearchModels.infer;
+    try {
+      let hasEvidence=false, translatedQuery=false;
+      M.ResearchModels.infer=async (_manager,choice,prompt)=>{
+        if (prompt.includes("完整翻译")) {
+          if (choice.model!=="fixture-node") throw Error("Incorrect translation model");
+          return "纸张沿网格折叠。";
+        }
+        if (prompt.includes("英文文献检索词")) {translatedQuery=true; return "grid folding";}
+        if (prompt.includes('"evidence":[{"id":')) hasEvidence=true;
+        return "可沿网格检查折叠。";
+      };
+      const translate=[...map.querySelectorAll("article button")].find(b=>b.textContent==="翻译本段" && !b.closest("[hidden]"));
+      translate.click();
+      await waitFor(()=>map.textContent.includes("纸张沿网格折叠。"),"saved paragraph translation");
+      const canvas=map.querySelector(".zcs-paragraph-viewport");
+      const box=canvas.getBoundingClientRect();
+      canvas.dispatchEvent(new host.window.MouseEvent("contextmenu",{bubbles:true,cancelable:true,clientX:box.left+40,clientY:box.top+40}));
+      map.querySelector(".zcs-canvas-menu").click();
+      const input=await waitFor(()=>map.querySelector(".zcs-question-node textarea"),"created canvas question");
+      input.value="标尺？";
+      input.dispatchEvent(new host.window.Event("input"));
+      input.nextElementSibling.click();
+      await waitFor(()=>map.querySelector(".zcs-question-node")?.textContent.includes("可沿网格检查折叠。"),"grounded answer in new node");
+      const {state}=await M.ParagraphGraph.load(attachment,version);
+      if (!hasEvidence || !translatedQuery || !Object.values(state.translations).includes("纸张沿网格折叠。") ||
+          !Object.values(state.questionNodes)[0].turns[0].sources.length) throw Error("Missing persisted answer, sources or translation");
+    } finally {M.ResearchModels.infer=nativeModel;}
     const paperLink=[...map.querySelectorAll("article button")].find(b=>!b.closest("[hidden]") && b.textContent.startsWith("原文 p."));
     if (!paperLink) throw Error("Detached map missing PDF link");
     paperLink.click();

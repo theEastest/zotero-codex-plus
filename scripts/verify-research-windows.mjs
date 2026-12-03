@@ -114,6 +114,7 @@ right.drawText("b",{x:120,y:460,size:12});
 right.drawText("90°",{x:180,y:450,size:12});
 right.drawText("Figure 2. Angle between the folded sides.",{x:75,y:370,size:12});
 await fs.writeFile(scoped("split-paper.pdf"),await splitPaper.save());
+if (process.env.RESEARCH_EQUATION_PDF) await fs.copyFile(process.env.RESEARCH_EQUATION_PDF, scoped("equation-paper.pdf"));
 function launchFixture() {
   const app = spawn(executable, ["--new-instance", "--profile", profile], {
     windowsHide: true,

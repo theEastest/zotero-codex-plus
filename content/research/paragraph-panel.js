@@ -60,7 +60,7 @@
     viewport.append(list);
     let drag = null;
     viewport.addEventListener("pointerdown", event => {
-      if (event.button !== 0 || event.pointerType !== "mouse" || event.target.closest("article, [data-interactive-edge]")) return;
+      if (event.button !== 0 || event.pointerType !== "mouse" || event.target.closest("article, button, [data-interactive-edge]")) return;
       drag = {id:event.pointerId, x:event.clientX, y:event.clientY, left:viewport.scrollLeft, top:viewport.scrollTop};
       viewport.setPointerCapture(event.pointerId);
       viewport.classList.add("is-panning");
@@ -159,6 +159,40 @@
       for (const button of buttons.values()) observer.observe(button.parentElement);
       scheduleDraw();
     }
+    const questionDrafts=new Map(), collapsedQuestions=new Set(), activeRequests=new Set();
+    let dismissCanvasMenu;
+    viewport.addEventListener("contextmenu",event=>{
+      if (!attachment || !source || event.target.closest("article,button,input,textarea,[data-interactive-edge]")) return;
+      event.preventDefault();
+      dismissCanvasMenu?.();
+      const pdf=attachment, data=source, chapter=currentChapter, box=list.getBoundingClientRect();
+      const x=Math.max(0,(event.clientX-box.left)/scale), y=Math.max(0,(event.clientY-box.top)/scale);
+      const doc=workspace.ownerDocument, menu=el("button","创建提问节点");
+      menu.className="zcs-canvas-menu"; menu.type="button";
+      menu.style.left=x+"px"; menu.style.top=y+"px";
+      list.append(menu);
+      const visible=viewport.getBoundingClientRect(), buttonBox=menu.getBoundingClientRect();
+      menu.style.left=Math.max(0,x-Math.max(0,buttonBox.right-visible.right+8)/scale)+"px";
+      menu.style.top=Math.max(0,y-Math.max(0,buttonBox.bottom-visible.bottom+8)/scale)+"px";
+      menu.focus({preventScroll:true});
+      const outside=e=>{if (!menu.contains(e.target)) dismiss();};
+      const dismiss=()=>{
+        menu.remove(); doc.removeEventListener("pointerdown",outside,true);
+        dismissCanvasMenu=null;
+      };
+      dismissCanvasMenu=dismiss;
+      doc.addEventListener("pointerdown",outside,true);
+      menu.onkeydown=e=>{if (e.key==="Escape"){e.stopPropagation();dismiss();}};
+      menu.onclick=async()=>{
+        dismiss();
+        try {
+          const id=await graphAPI.createQuestion(pdf,data,chapter,x,y);
+          if (attachment!==pdf || currentChapter!==chapter) return;
+          await render();
+          list.querySelector('[data-question-id="'+id+'"] textarea')?.focus();
+        } catch(error) {status.textContent=error.message;}
+      };
+    });
     function switchChapter(index, target) {
       if (index === currentChapter && !target) return;
       if (paintedChapter === currentChapter) chapterViews.set(currentChapter, {
@@ -292,6 +326,7 @@
       selected,
       buttons = new Map();
     function reset() {
+      dismissCanvasMenu?.();
       version++;
       currentChapter = 0;
       paintedChapter = null;
@@ -479,6 +514,7 @@
       paintedChapter = currentChapter;
       evidence.hidden = true;
       evidence.replaceChildren();
+      dismissCanvasMenu?.();
       list.replaceChildren();
       const svg = workspace.ownerDocument.createElementNS(ns, "svg");
       svg.classList.add("zcs-paragraph-wires");
@@ -670,10 +706,42 @@
                 const figure = el("figure"), img = el("img");
                 img.alt = image.label;
                 img.src = image.url;
-                figure.append(img, el("figcaption", image.label + " · p." + image.page));
+                const caption = el("figcaption",image.label + " ");
+                const jump = el("button","原文 p."+image.page);
+                const targetAttachment = attachment;
+                jump.onclick = async () => {
+                  try {
+                    const reader = await global.Zotero.Reader.open(targetAttachment.id);
+                    await reader._initPromise;
+                    await reader.navigate({position:{pageIndex:image.page-1,rects:[image.bbox]}});
+                    if (!host) panel.open=false;
+                  } catch (error) { status.textContent=error.message; }
+                };
+                caption.append(jump);
+                figure.append(img,caption);
                 figures.append(figure);
               }
-            } catch (e) { if (row.isConnected) status.textContent = "读取论文配图失败：" + e.message; global.Zotero.logError(e); }
+            } catch (e) { if (row.isConnected) status.textContent = "读取引用图像失败：" + e.message; global.Zotero.logError(e); }
+          }
+          body.append(figures);
+          body.append(el("h4","AI 翻译"));
+          const translationKey=graphAPI.translationKey(p), translated=saved.state.translations?.[translationKey];
+          if (translated) body.append(formattedBlock("div",translated));
+          else {
+            const button=el("button",activeRequests.has(translationKey)?"翻译中…":"翻译本段");
+            button.disabled=activeRequests.has(translationKey);
+            button.onclick=async()=>{
+              const pdf=attachment;
+              activeRequests.add(translationKey); button.disabled=true; button.textContent="翻译中…";
+              let message="";
+              try { await graphAPI.translateCard(pdf,source,p); }
+              catch(error) { message=error.message; }
+              finally {
+                activeRequests.delete(translationKey);
+                if (attachment===pdf && panel.open) { await render(); if (message) status.textContent=message; }
+              }
+            };
+            body.append(button);
           }
           body.append(el("h4", "AI 简析"));
           if (data?.detail) {
@@ -692,7 +760,6 @@
             body.append(ask);
           }
           else body.append(el("p", "等待段落分析"));
-          body.append(figures);
           const pdf=attachment, fileVersion=source.version;
           const draftKey=[pdf.libraryID,pdf.key,fileVersion,p.id].join("/");
           const originalIds=new Set([p.id,...(p.members||[]).map(n=>n.id),...(p.supplements||[]).map(n=>n.id)]);
@@ -773,6 +840,55 @@
         row.append(btn, body);
         place(p.id,row);
         if (!body.hidden) showDetail();
+      }
+      for (const node of Object.values(saved.state.questionNodes || {})) {
+        if (node.chapter!==currentChapter) continue;
+        const pdf=attachment, data=source, card=el("article"), body=el("div");
+        card.className="zcs-question-node"; card.dataset.questionId=node.id;
+        card.style.left=node.x+"px"; card.style.top=node.y+"px";
+        const title=el("button",node.turns[0]?.text || "新提问");
+        title.className="zcs-question-title";
+        body.hidden=collapsedQuestions.has(node.id);
+        title.setAttribute("aria-expanded",String(!body.hidden));
+        title.onclick=()=>{
+          body.hidden=!body.hidden;
+          title.setAttribute("aria-expanded",String(!body.hidden));
+          if (body.hidden) collapsedQuestions.add(node.id); else collapsedQuestions.delete(node.id);
+        };
+        card.append(title,body); list.append(card); enableDrag(node.id,card);
+        const input=el("textarea"), send=el("button","向段落 AI 提问"), result=el("output");
+        const last=node.turns.at(-1), retry=last && !last.reply;
+        for (const turn of node.turns) {
+          body.append(formattedBlock("div",turn.text,"我："));
+          if (turn.reply) body.append(formattedBlock("div",turn.reply,"段落 AI："));
+          for (const ref of turn.sources || []) {
+            const jump=el("button","P"+ref.id+" · p."+ref.pages.join("、"));
+            jump.onclick=()=>graphAPI.call("focus_paper_paragraph",pdf,{version:data.version,id:ref.id}).catch(e=>{result.textContent=e.message;});
+            body.append(jump);
+          }
+        }
+        input.placeholder="输入问题，可检索整篇论文"; input.value=questionDrafts.get(node.id)||"";
+        input.hidden=!!retry;
+        input.oninput=()=>{questionDrafts.set(node.id,input.value);send.disabled=!input.value.trim();};
+        const busy=activeRequests.has(node.id);
+        input.disabled=busy; send.disabled=busy || (!retry && !input.value.trim());
+        if (busy) send.textContent="正在回答…"; else if (retry) send.textContent="重试回答";
+        body.append(input,send,result);
+        send.onclick=async()=>{
+          const turn=retry ? last : {id:global.Zotero.Utilities.randomString(24),text:input.value.trim()};
+          if (!turn.text || activeRequests.has(node.id)) return;
+          activeRequests.add(node.id); send.disabled=input.disabled=true; send.textContent="正在回答…";
+          let errorMessage="";
+          try { await graphAPI.askQuestion(pdf,data,node.id,turn); questionDrafts.delete(node.id); }
+          catch(error) {errorMessage=error.message;}
+          finally {
+            activeRequests.delete(node.id);
+            if (attachment===pdf && panel.open) {
+              await render();
+              if (errorMessage) status.textContent=errorMessage;
+            }
+          }
+        };
       }
       const miniNodes = new Map();
       overview.replaceChildren();

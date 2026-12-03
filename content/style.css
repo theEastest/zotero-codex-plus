@@ -2439,3 +2439,11 @@ display: flex;
 .zcs-card-questions summary, .zcs-card-questions button { white-space:normal; overflow-wrap:anywhere; text-align:start; }
 .zcs-card-questions summary { cursor:pointer; padding:5px 8px; border:1px solid var(--map-line); border-radius:6px; }
 .zcs-card-questions[open] > button { display:block; width:100%; box-sizing:border-box; margin-block:3px; }
+
+.zcs-canvas-menu, .zcs-question-node { position:absolute; box-sizing:border-box; color:var(--zcs-fg); background:var(--zcs-card); border:1px solid var(--map-line); border-radius:9px; }
+.zcs-canvas-menu { z-index:8; padding:7px 14px; box-shadow:0 2px 12px #0002; }
+.zcs-question-node { z-index:2; width:min(350px,75vw); overflow:hidden; }
+.zcs-question-node:focus-within, .zcs-question-node:has(.zcs-question-title[aria-expanded="true"]) { z-index:5; }
+.zcs-question-title { display:block; width:100%; text-align:start; cursor:grab; padding:9px; border:0; background:var(--map-tint); color:inherit; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; touch-action:none; }
+.zcs-question-node > div { padding:8px; max-height:48vh; overflow:auto; overflow-wrap:anywhere; }
+.zcs-question-node textarea { box-sizing:border-box; width:100%; min-height:4em; resize:vertical; }
