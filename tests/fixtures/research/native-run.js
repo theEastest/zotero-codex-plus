@@ -585,7 +585,7 @@ async function runResearchFixture() {
       M.ResearchModels.infer = async (_manager,choice,prompt) => {
         if (choice.model !== "gpt-6.1-sol" || !prompt.includes("我想比较折叠角度")) throw Error("Wrong card reply context");
         if (firstReply) { firstReply=false; throw Error("Synthetic inference interrupted"); }
-        return "可比较两种折叠角度。";
+        return "可比较**两种折叠角度**。\\(w^\\top x+b\\)";
       };
       const questionSelect = composer.previousElementSibling;
       questionSelect.open=true;
@@ -600,6 +600,8 @@ async function runResearchFixture() {
       const retry = await waitFor(()=>[...diagram.querySelectorAll("button")].find(b=>b.textContent==="获取追加评论"),"retry saved answer");
       retry.click();
       await waitFor(()=>diagram.textContent.includes("GPT-6.1 Sol：可比较两种折叠角度。"),"persisted reader reply");
+      const formattedReply=[...diagram.querySelectorAll("strong")].find(n=>n.textContent==="两种折叠角度");
+      if (!formattedReply?.parentElement.querySelector(".zcs-inline-math math")) throw Error("Card reply formatting missing");
       const turns = (await M.ParagraphGraph.load(attachment,version)).state.discussions[joined.id];
       if (turns.length!==1 || turns[0].question!==chosenQuestion.textContent || !turns[0].question || turns[0].text!=="我想比较折叠角度" || !turns[0].reply) throw Error("Missing saved discussion");
       M.ResearchModels.infer = async () => { throw Error("Repeated completed inference"); };

@@ -76,6 +76,18 @@
     workspace.className = "zcs-paragraph-workspace";
     workspace.setAttribute("popover", "manual");
     workspace.setAttribute("aria-label", "段落脉络图");
+    function formattedBlock(tag,text,label="") {
+      const node=workspace.ownerDocument.createElementNS("http://www.w3.org/1999/xhtml",tag);
+      if (label) node.append(el("strong",label));
+      modules.Sidebar.appendMarkdown(workspace.ownerDocument,node,text);
+      return node;
+    }
+    function setInline(node,text) {
+      node.replaceChildren();
+      // Question controls own their click target, including formatted link labels.
+      modules.Markdown.appendInlines(workspace.ownerDocument,node,text,{resolveLink:()=>({kind:"text"})});
+      return node;
+    }
     const toolbar = el("header"), close = el("button", "返回阅读"), zoom = el("select");
     zoom.setAttribute("aria-label", "画布缩放");
     for (const scale of [0.5, 0.75, 1, 1.25, 1.5]) {
@@ -665,9 +677,9 @@
           }
           body.append(el("h4", "AI 简析"));
           if (data?.detail) {
-            body.append(el("p", data.detail.guide));
+            body.append(formattedBlock("div",data.detail.guide));
             const qs = el("ul");
-            for (const q of data.detail.questions) qs.append(el("li", q));
+            for (const q of data.detail.questions) qs.append(formattedBlock("li",q));
             body.append(qs);
           } else if (data?.title) {
             const ask = el("button", "生成本段导读与问题");
@@ -697,9 +709,9 @@
             } finally { if (attachment===pdf && panel.open) await render(); }
           }
           for (const id of originalIds) for (const turn of saved.state.discussions?.[id] || []) {
-            if (turn.question) body.append(el("small",turn.question));
-            body.append(el("p","我："+turn.text));
-            if (turn.reply) body.append(el("p","GPT-6.1 Sol："+turn.reply));
+            if (turn.question) body.append(setInline(el("small"),turn.question));
+            body.append(formattedBlock("div",turn.text,"我："));
+            if (turn.reply) body.append(formattedBlock("div",turn.reply,"GPT-6.1 Sol："));
             else {
               const pending=replyStates.get(turn.id)==="pending";
               const retry=el("button",pending?"正在追加评论…":"获取追加评论");
@@ -709,18 +721,18 @@
             }
           }
           const draft=replyDrafts.get(draftKey) || {text:"",question:""};
-          const question=el("details"), choice=el("summary",draft.question || "补充本段");
+          const question=el("details"), choice=setInline(el("summary"),draft.question || "补充本段");
           const input=el("textarea"), send=el("button","保存并请 GPT-6.1 Sol 评论");
           question.className="zcs-card-questions";
           question.setAttribute("aria-label","回答哪一个问题");
           question.append(choice);
           for (const q of ["",...new Set([...(data?.detail?.questions || []),...(draft.question?[draft.question]:[])])]) {
-            const option=el("button",q || "补充本段");
+            const option=setInline(el("button"),q || "补充本段");
             option.type="button";
             option.onclick=()=>{
               draft.question=q;
               replyDrafts.set(draftKey,draft);
-              choice.textContent=option.textContent;
+              setInline(choice,q || "补充本段");
               question.open=false;
               choice.focus();
             };

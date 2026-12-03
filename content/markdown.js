@@ -1013,6 +1013,7 @@
     parseInlines,
     parseLatex,
     latexToText,
+    appendInlines,
     appendMarkdown,
   };
 
