@@ -177,3 +177,17 @@ test("reference lists and standalone bibliographic records are skipped while cit
   api.skipBibliography(rows);
   assert.deepEqual(rows.filter(p=>p.skipGuide).map(p=>p.id),[2,3,4,7]);
 });
+
+test("same-paper retrieval finds a later definition, preserves source text and caps the prompt",()=>{
+  const para=(id,text)=>({id,text,parts:[{page:id}]});
+  const anchor=para(1,"The grid uses a special fold.");
+  const target=para(9,"A different topic. ".repeat(30)+"The zeta-fold preserves the boundary angle.");
+  const distractors=[2,3,4,5].map(id=>para(id,"The grid has a regular fold."));
+  const source={chapters:[{nodes:[anchor,...distractors]},{nodes:[target,{...target,id:11,skipGuide:true}]}]};
+  const hits=api.paperEvidence(source,[anchor],"What is a zeta-fold?");
+  assert.equal(hits[0].id,9);
+  assert.deepEqual(hits[0].pages,[9]);
+  assert.ok(hits[0].text.includes("zeta-fold") && target.text.includes(hits[0].text));
+  assert.ok(hits.length<=3 && hits.every(h=>h.text.length<=400 && ![1,11].includes(h.id)));
+  assert.deepEqual(api.paperEvidence({chapters:[{nodes:[para(7,"Unrelated diagram.")]}]},[anchor],""),[]);
+});
