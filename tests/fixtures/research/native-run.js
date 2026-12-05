@@ -628,6 +628,7 @@ async function runResearchFixture() {
     const pop=[...map.querySelectorAll("button")].find(b=>b.textContent==="独立窗口");
     pop.click();
     await waitFor(()=>host.window && map.ownerDocument===host.window.document,"detached map window").catch(e=>{ const w=host.window; throw Error(e.message+" · "+[!!w,w?.closed,w?.document?.readyState,w?.document?.documentElement?.localName,w?.document?.getElementById("map-root")?.localName,map.ownerDocument===win.document,host.root.contains(map),w?.document?.title].join("/")); });
+    await waitFor(()=>/最近活动.*\d\d:\d\d/u.test(map.querySelector(".zcs-cli-activity")?.textContent),"model activity time in detached window");
     const zoom=map.querySelector('[aria-label="画布缩放"]');
     zoom.value="0.75";
     zoom.dispatchEvent(new host.window.Event("change"));

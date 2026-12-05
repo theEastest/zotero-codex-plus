@@ -139,7 +139,17 @@
     evidence.className = "zcs-edge-evidence";
     evidence.setAttribute("aria-label","段落关系依据");
     evidence.hidden = true;
-    workspace.append(toolbar, tabs, status, job, evidence, viewport, overview);
+    const activity=el("div");
+    activity.className="zcs-cli-activity";
+    activity.hidden=true;
+    function showActivity(id) {
+      if (!attachment || id!==attachment.id) return;
+      const rows=Array.from(modules.ResearchModels.activities.get(id) || []);
+      activity.hidden=!rows.length;
+      activity.textContent=rows.map(row=>row.model+" · "+row.phase+" · 最近活动 "+
+        new Date(row.time).toLocaleTimeString("zh-CN",{hour12:false})).join(" ｜ ");
+    }
+    workspace.append(toolbar, tabs, status, job, activity, evidence, viewport, overview);
     let currentChapter = 0, paintedChapter = null, drawFrame = 0, drawWindow = null, drawCurrent = null;
     const chapterViews = new Map(), replyDrafts = new Map(), replyStates = new Map();
     function scheduleDraw() {
@@ -340,6 +350,8 @@
       observer?.disconnect();
       observer = null;
       graphAPI.listeners.delete(changed);
+      modules.ResearchModels.activityListeners.delete(showActivity);
+      activity.hidden=true;
       buttons.clear();
       evidence.hidden = true;
       evidence.replaceChildren();
@@ -1029,6 +1041,8 @@
         const data = await graphAPI.sourceFor(pdf);
         if (token !== version || epoch !== view.contextEpoch || view.destroyed) return;
         attachment = pdf;
+        modules.ResearchModels.activityListeners.add(showActivity);
+        showActivity(pdf.id);
         separate.disabled=float.disabled=false;
         rawSource = source = data;
         buildTabs();

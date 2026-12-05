@@ -2447,3 +2447,6 @@ display: flex;
 .zcs-question-title { display:block; width:100%; text-align:start; cursor:grab; padding:9px; border:0; background:var(--map-tint); color:inherit; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; touch-action:none; }
 .zcs-question-node > div { padding:8px; max-height:48vh; overflow:auto; overflow-wrap:anywhere; }
 .zcs-question-node textarea { box-sizing:border-box; width:100%; min-height:4em; resize:vertical; }
+
+.zcs-cli-activity { padding: 5px 20px; font-size: 12px; color: var(--zcs-muted); border-bottom: 1px solid var(--map-border); }
+.zcs-cli-activity[hidden] { display:none; }

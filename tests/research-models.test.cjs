@@ -40,3 +40,32 @@ test("guide validates source fields and separates evidence, mindmap and question
   assert.throws(() => guide.buildGuide({ ...data, questions: [row] }));
   assert.throws(() => guide.buildGuide({ ...data, increment: [{ ...row, section: "" }] }));
 });
+
+test("CLI activity reports split retry events, safe reasons and hanging-pipe timeout", async t => {
+  const calls=[], model={provider:"codex",model:"fixture"}, manager={getPreference:()=>""};
+  const stream=chunks=>({readString:async()=>chunks.shift() || ""});
+  let expire;
+  const timer=global.setTimeout;
+  t.mock.method(global,"setTimeout",(fn,ms,...args)=>ms===620000 ? (expire=fn,0) : timer(fn,ms,...args));
+  const fixture={stdout:stream(['{"type":"error","message":"Recon','necting 1/3"}\n']),
+    stderr:stream(["connection refused at https://private.example/?token=secret\n"]),
+    stdin:{write:async()=>{},close:async()=>{}},wait:async()=>({exitCode:1}),kill:()=>{}};
+  const stubs={ChromeUtils:{importESModule:()=>({Subprocess:{call:async()=>fixture}})},
+    PathUtils:{join:()=>""},Zotero:{DataDirectory:{dir:""}},IOUtils:{makeDirectory:async()=>{}}};
+  for (const [k,v] of Object.entries(stubs)){const old=global[k];global[k]=v;t.after(()=>{global[k]=old;});}
+  const modules=global.ZoteroCodexModules;
+  const oldSettings=modules.RuntimeSettings,oldClient=modules.CodexClient;
+  modules.RuntimeSettings={read:()=>({}),environment:()=>({})};modules.CodexClient={resolveCodexPath:async()=>"fixture"};
+  t.after(()=>{modules.RuntimeSettings=oldSettings;modules.CodexClient=oldClient;});
+  const listener=id=>calls.push([...models.activities.get(id)].at(-1).phase);
+  models.activityListeners.add(listener);t.after(()=>models.activityListeners.delete(listener));
+  await assert.rejects(models.infer(manager,model,"private prompt",42),{message:"codex CLI 退出（1） · 连接被拒绝，请检查代理及服务地址"});
+  assert.ok(calls.includes("正在重连"));
+  assert.doesNotMatch(JSON.stringify(calls),/private|secret/);
+  expire=null;
+  fixture.wait=()=>new Promise(()=>{});
+  const pending=models.infer(manager,model,"private",42);
+  await new Promise(resolve=>setImmediate(resolve));expire();
+  await assert.rejects(pending,/已超时/);
+  assert.equal([...models.activities.get(42)][0].done,true);
+});
